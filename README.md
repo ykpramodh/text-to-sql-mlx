@@ -219,7 +219,8 @@ mlx_lm.lora \
 | **Stage 1:** `data/` *(random)* | Fine-Tuned (`200 iters`) | **96.0%** | **61.0%** | Rapid dialect alignment (`Val loss: 5.358 → 0.621`) |
 | **Stage 2:** `data_hard/` *(500 rows)* | Base Model | 84.0% | 4.0% | Harder multi-table `JOIN` / `GROUP BY` baseline |
 | **Stage 2:** `data_hard/` *(500 rows)* | Fine-Tuned (`250 iters`) | 77.0% | 27.0% | Exact Match +23%, but 5 dirty schemas + 16 alias swaps |
-| **Stage 3:** `data_hard_clean/` *(1,500 rows)* | Fine-Tuned (`400 iters, lr 5e-6`) | **85.0%** | **36.0%** | 0 syntax/schema errors; remaining 15 errors are `T1`/`T2` alias swaps |
+| **Stage 3:** `data_hard_clean/` *(1,500 rows)* | Base Model | 86.0% | 3.0% | Clean hard-query baseline (0 dirty schemas) |
+| **Stage 3:** `data_hard_clean/` *(1,500 rows)* | Fine-Tuned (`400 iters, lr 5e-6`) | **85.0%** | **36.0%** | Exact Match +33% with Valid SQL held flat; remaining 15 errors are `T1`/`T2` alias swaps |
 
 ---
 
