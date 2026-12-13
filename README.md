@@ -44,7 +44,7 @@ mlx_lm.generate \
 text-to-sql-mlx/
 ├── prepare_data.py          # Stage 1: Random 500/100/100 split
 ├── prepare_hard_data.py     # Stage 2: Hard SQL 500/100/100 split
-├── prepare_data_clean.py    # Stage 3: SQLite-validated hard SQL 1,500/100/100 split
+├── prepare_data_hard_clean.py.py    # Stage 3: SQLite-validated hard SQL 1,500/100/100 split
 ├── eval_sql.py              # Automated SQLite execution & Exact Match evaluator
 ├── data/                    # Stage 1 JSONL files
 ├── data_hard/               # Stage 2 JSONL files
@@ -166,11 +166,11 @@ Error analysis in Stage 2 revealed two bottlenecks:
 1. ~5% of `b-mc2/sql-create-context` rows contain broken `CREATE TABLE` schemas (duplicate tables/columns) that fail in SQLite before the model's query even runs.
 2. 500 rows at `lr=1e-5` caused multi-table alias mix-ups (`T1` vs. `T2`).
 
-Stage 3 uses `prepare_data_clean.py` to validate every schema and gold query in SQLite before saving, scales training data to **1,500 clean hard rows**, and lowers the learning rate to `5e-6`.
+Stage 3 uses `prepare_data_hard_clean.py.py` to validate every schema and gold query in SQLite before saving, scales training data to **1,500 clean hard rows**, and lowers the learning rate to `5e-6`.
 
 ### 1. Prepare Clean Hard Data (1,500 train / 100 valid / 100 test)
 ```bash
-python prepare_data_clean.py
+python prepare_data_hard_clean.py.py
 ```
 
 Verify the generated split counts:
