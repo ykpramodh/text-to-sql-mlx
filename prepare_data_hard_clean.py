@@ -74,4 +74,4 @@ for name, subset in splits.items():
         for row in subset:
             f.write(json.dumps(to_chat_format(row)) + "\n")
 
-print
+print("Saved data_hard_clean/train.jsonl, valid.jsonl, and test.jsonl")
