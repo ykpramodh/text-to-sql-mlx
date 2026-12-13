@@ -1,6 +1,6 @@
 # Text-to-SQL Fine-Tuning & Evals on Apple Silicon (MLX)
 
-A reproducible, step-by-step post-training and evaluation workflow for fine-tuning **Qwen3-1.7B (4-bit)** on Text-to-SQL using Apple's **MLX** framework on a **16 GB Apple Silicon Mac** (tested on a 2024 M3 MacBook Air).
+A reproducible, step-by-step post-training and evaluation workflow for fine-tuning **Qwen3-1.7B** and **Qwen3-4B (4-bit)** on Text-to-SQL using Apple's **MLX** framework on a **16 GB Apple Silicon Mac** (tested on a 2024 M3 MacBook Air).
 
 This project walks through three progressive iterations:
 1. **Stage 1 (`data/`):** Random subset of `b-mc2/sql-create-context` (500 train / 100 valid / 100 test).
@@ -34,6 +34,8 @@ mlx_lm.generate \
   --max-tokens 100
 ```
 
+*(To run the 4B experiments, swap `--model mlx-community/Qwen3-1.7B-4bit` for `--model mlx-community/Qwen3-4B-4bit` in any of the commands below.)*
+
 ---
 
 ## Repository Structure
@@ -41,7 +43,8 @@ mlx_lm.generate \
 ```text
 text-to-sql-mlx/
 ├── prepare_data.py          # Stage 1: Random 500/100/100 split
-├── prepare_hard_data.py     # Stage 2 & 3: Hard SQL & SQLite-validated splits
+├── prepare_hard_data.py     # Stage 2: Hard SQL 500/100/100 split
+├── prepare_data_clean.py    # Stage 3: SQLite-validated hard SQL 1,500/100/100 split
 ├── eval_sql.py              # Automated SQLite execution & Exact Match evaluator
 ├── data/                    # Stage 1 JSONL files
 ├── data_hard/               # Stage 2 JSONL files
@@ -163,11 +166,16 @@ Error analysis in Stage 2 revealed two bottlenecks:
 1. ~5% of `b-mc2/sql-create-context` rows contain broken `CREATE TABLE` schemas (duplicate tables/columns) that fail in SQLite before the model's query even runs.
 2. 500 rows at `lr=1e-5` caused multi-table alias mix-ups (`T1` vs. `T2`).
 
-Stage 3 validates every schema and gold query in SQLite before saving, scales training data to **1,500 clean hard rows**, and lowers the learning rate to `5e-6`.
+Stage 3 uses `prepare_data_clean.py` to validate every schema and gold query in SQLite before saving, scales training data to **1,500 clean hard rows**, and lowers the learning rate to `5e-6`.
 
 ### 1. Prepare Clean Hard Data (1,500 train / 100 valid / 100 test)
 ```bash
-python prepare_hard_data.py
+python prepare_data_clean.py
+```
+
+Verify the generated split counts:
+```bash
+wc -l data_hard_clean/*.jsonl
 ```
 
 ### 2. Baseline Eval on Clean Hard Queries
@@ -209,9 +217,11 @@ mlx_lm.lora \
 
 ---
 
-## Benchmark Results (Apple M3 16 GB, `Qwen3-1.7B-4bit`)
+## Benchmark Results (Apple M3 16 GB)
 
 *All evals run with `enable_thinking=False` and `max_tokens=150` on 100 strictly held-out test queries.*
+
+### `Qwen3-1.7B-4bit`
 
 | Stage / Dataset | Run Type | Valid SQL (SQLite) | Exact Match | Key Observation |
 | :--- | :--- | :---: | :---: | :--- |
@@ -222,6 +232,17 @@ mlx_lm.lora \
 | **Stage 3:** `data_hard_clean/` *(1,500 rows)* | Base Model | 86.0% | 3.0% | Clean hard-query baseline (0 dirty schemas) |
 | **Stage 3:** `data_hard_clean/` *(1,500 rows)* | Fine-Tuned (`400 iters, lr 5e-6`) | **85.0%** | **36.0%** | Exact Match +33% with Valid SQL held flat; remaining 15 errors are `T1`/`T2` alias swaps |
 
+### `Qwen3-4B-4bit`
+
+| Stage / Dataset | Run Type | Valid SQL (SQLite) | Exact Match | Key Observation |
+| :--- | :--- | :---: | :---: | :--- |
+| **Stage 1:** `data/` *(random)* | Base Model | **98.0%** | 2.0% | Near-perfect baseline SQLite syntax |
+| **Stage 1:** `data/` *(random)* | Fine-Tuned (`./adapters`) | 96.0% | **62.0%** | +60% Exact Match gain over base |
+| **Stage 2:** `data_hard/` *(500 rows)* | Base Model | **92.0%** | 8.0% | +8% Valid SQL and 2x Exact Match vs. 1.7B base |
+| **Stage 2:** `data_hard/` *(500 rows)* | Fine-Tuned (`./adapters_hard`) | 84.0% | 27.0% | +7% Valid SQL vs. 1.7B fine-tuned; same Exact Match |
+| **Stage 3:** `data_hard_clean/` *(1,500 rows)* | Base Model | **99.0%** | 13.0% | Near-flawless SQLite syntax on clean hard queries (+13% Valid SQL vs. 1.7B base) |
+| **Stage 3:** `data_hard_clean/` *(1,500 rows)* | Fine-Tuned (`./adapters_hard_clean`) | 84.0% | **36.0%** | +23% Exact Match, but -15% Valid SQL (likely slight overfitting / lr too high for 4B) |
+
 ---
 
 ## Key Takeaways
@@ -229,4 +250,4 @@ mlx_lm.lora \
 * **Disable Qwen3 Thinking for Direct SQL Evals:** Qwen3 emits `<think>...</think>` blocks by default. Passing `enable_thinking=False` to `tokenizer.apply_chat_template()` ensures a fair baseline comparison and prevents `max_tokens` truncation.
 * **Always Inspect Failure Modes:** Grouping SQLite exceptions immediately exposed dirty dataset schemas in Stage 2 and isolated the remaining Stage 3 bottleneck to left-to-right table alias tracking.
 * **Memory Hygiene on 16 GB Macs:** Close heavy browser tabs before training. With `rank 8` across `16 layers`, only **0.289% (~4.98M)** of `Qwen3-1.7B`'s parameters are trained, keeping memory well within 16 GB unified RAM.
-````[cite: 1, 2, 3, 4, 5]
+* **99.0% Valid SQL (4B Base):** Scaling from 1.7B to 4B nearly eliminated syntax/schema errors out of the box (86.0% → 99.0%), while fine-tuning with the 1.7B hyperparameters actually pulled 4B's Valid SQL *down* to 84.0% to chase `b-mc2`'s exact `T1`/`T2` formatting.
